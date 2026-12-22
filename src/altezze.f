@@ -19,6 +19,9 @@ C
       IMPLICIT NONE
       INCLUDE 'CATHY.H'
       INCLUDE 'IOUNITS.H'
+      INCLUDE 'MBDIAG.H'
+      INCLUDE 'FILM.H'
+      REAL*8  PAY
 
       INTEGER INDEX_C,NCELL,AA
       INTEGER TIPO_R(*),NUM_R(*)
@@ -61,6 +64,27 @@ C   DELTA_V CALCULATION
 C   FINAL VOLUME 
  
           VOLUME_KKP1=VOLUME_KK + DELTA_V
+C   (MBDIAG) exchange received by the cells
+          D_SRC=D_SRC+SURFACE_WATER*DELTA_T
+C   (DEBT) a negative volume becomes a debt of the cell (no water is
+C   created); a positive volume first repays the outstanding debt.
+C   D_CLIP now holds the net change of the debt (created - repaid).
+          IF (VOLUME_KKP1.LT.0.D0) THEN
+             D_CLIP=D_CLIP-VOLUME_KKP1
+             D_NCLIP=D_NCLIP+1
+             CDEBT(INDEX_C)=CDEBT(INDEX_C)-VOLUME_KKP1
+          ELSE IF (CDEBT(INDEX_C).GT.0.D0) THEN
+             PAY=MIN(CDEBT(INDEX_C),VOLUME_KKP1)
+             CDEBT(INDEX_C)=CDEBT(INDEX_C)-PAY
+             VOLUME_KKP1=VOLUME_KKP1-PAY
+             D_CLIP=D_CLIP-PAY
+          END IF
+C   (MBDIAG) outflow volume and maximum discharge at the outlet
+          IF (INDEX_C.EQ.D_IOUT) THEN
+             D_VOUT1=D_VOUT1+(Q_OUT_KK_1+Q_OUT_KKP1_1)/2*DELTA_T
+             D_QNEG=MAX(D_QNEG,Q_OUT_KKP1_1+Q_OUT_KKP1_2)
+             D_VOUT2=D_VOUT2+(Q_OUT_KK_2+Q_OUT_KKP1_2)/2*DELTA_T
+          END IF
           VOLUME_KKP1_SN(INDEX_C)=VOLUME_KKP1
 
 C   CALCULATION OF WATER HEIGHTS

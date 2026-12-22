@@ -19,10 +19,18 @@ C
       REAL*8   PONDNOD(*),ARENOD(*),ATMPOT(*),ATMACT(*)
       REAL*8   PNEW(*)
       PARAMETER (ZERO = 0.0D+00, ONE = 1.0D+00)
+      INCLUDE 'CATHY.H'
+      INCLUDE 'FILM.H'
+      REAL*8 FAPF
+      INCLUDE 'MBDIAG.H'
 C    
       PONDING = .FALSE.
+      D_PUNEU=0.0D0
       DTR = ONE/DELTAT
       DO I = 1,NNOD
+C  (VF2, VF3) nothing delivered yet to this node
+         FILMREM(I) = FILMP(I)
+         FILMDEL(I) = ZERO
          IF(IFATM(I) .EQ. -1) GO TO 500
          IF (PONDNOD(I) .GE. PONDH_MIN) THEN
             IF (IFATM(I) .EQ. 1 .OR. IFATM(I) .EQ. 2) THEN
@@ -31,8 +39,18 @@ C
             ELSE IF (IFATM(I) .EQ. 0) THEN
                 PONDING = .TRUE.
                ATMACT(I) = ATMPOT(I) + PONDNOD(I)*ARENOD(I)*DTR
+               D_PUNEU=D_PUNEU+PONDNOD(I)*ARENOD(I)
 !CMS                ATMACT(I) = ATMPOT(I)
             END IF
+         END IF
+C  (VF2) pending film volume of an unsaturated node is delivered in the
+C  next step, exactly as the PONDNOD branch above does for a pond over a
+C  Neumann node (no extra time scale)
+         IF (IFATM(I) .EQ. 0 .AND. FILMP(I) .GT. ZERO) THEN
+            FAPF = ONE
+            ATMACT(I) = ATMACT(I) + FILMP(I)*FAPF*DTR
+            FILMREM(I) = FILMP(I)*(ONE-FAPF)
+            FILMDEL(I) = FILMP(I)*FAPF
          END IF
 !CMS         IF (I .EQ. 113 .OR. I .EQ. 116 .OR. I .EQ. 125 .OR. I
 !CMS     1         .EQ. 128 .OR. I .EQ. 101 .OR. I .EQ. 102 .OR. I .EQ.

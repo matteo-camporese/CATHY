@@ -18,6 +18,7 @@ C
       REAL*8   SNODI(*),PNODI(*)
       INCLUDE 'SOILCHAR.H'
       INCLUDE 'IOUNITS.H'
+      INCLUDE 'VGAE.H'
 C
       IF (IVGHU .EQ. 0 .OR. IVGHU .EQ. 1) THEN
          DO I=1,N
@@ -32,6 +33,15 @@ C
          IF (IVGHU .EQ. 0) THEN
             DO I=1,N
                VGPNOT(I)=(PNODI(I)-VGRMC(I))/PNODI(I)
+C  (VGAE) scaling factors: classic Se and Kr at the air-entry head VGHS
+               VGSC(I)=1.0D0
+               VGKC(I)=1.0D0
+               IF (VGAEON) THEN
+                  VGSC(I)=(1.0D0+DABS(VGHS/VGPSAT(I))**VGN(I))**
+     1                    (-VGM(I))
+                  VGKC(I)=DSQRT(VGSC(I))*(1.0D0-(1.0D0-
+     1                    VGSC(I)**VGMR(I))**VGM(I))**2
+               END IF
             END DO
          ELSE
 C

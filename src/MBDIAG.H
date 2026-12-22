@@ -1,0 +1,6 @@
+C  ---- (MBDIAG) diagnostic-only common block for surface mass balance audit ----
+      REAL*8 D_S0,D_S1,D_SRC,D_CLIP,D_VOUT1,D_VOUT2,D_OVNOD
+      REAL*8 D_SWA,D_SWI,D_SWR,D_PUNEU,D_PNODV,D_QNEG
+      INTEGER D_NCLIP,D_IOUT
+      COMMON /MBDIAG/ D_S0,D_S1,D_SRC,D_CLIP,D_VOUT1,D_VOUT2,D_OVNOD,
+     1       D_SWA,D_SWI,D_SWR,D_PUNEU,D_PNODV,D_QNEG,D_NCLIP,D_IOUT

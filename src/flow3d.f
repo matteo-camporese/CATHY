@@ -58,6 +58,7 @@ C
       REAL*8   TIME,TIMEP
       REAL*8   DELTAT,DTMIN,DTREDM,DTREDS,TETAF,OMEGA,OMEGAP
       REAL*8   RMAX,RMIN,TOLUNS,TOLSWI,TOLCG,ERNLMX
+      REAL*8   TOLEFF
       REAL*8   PONDH_MIN,NUDG
       REAL*8   PONDNOD(*),OVFLNOD(*)
       REAL*8   PERMX(MAXSTR,*),PERMY(MAXSTR,*),PERMZ(MAXSTR,*)
@@ -221,14 +222,19 @@ C
       ELSE 
          ERRGMX=.FALSE.
       END IF
+C  (RELXTEST) with nonlinear relaxation the increment PNEW-POLD seen by
+C  CONVER is OMEGA times the Picard increment: test the unrelaxed one,
+C  so that relaxation helps convergence without loosening TOLUNS.
+      TOLEFF = TOLUNS
+      IF (NLRELX .NE. 0) TOLEFF = TOLUNS*OMEGA
       IF (L2NORM .EQ. 0) THEN
-         IF (PINF .LE. TOLUNS) THEN
+         IF (PINF .LE. TOLEFF) THEN
             NORMCV=.TRUE.
          ELSE 
             NORMCV=.FALSE.
          END IF
       ELSE    
-         IF (PL2 .LE. TOLUNS) THEN
+         IF (PL2 .LE. TOLEFF) THEN
             NORMCV=.TRUE.
          ELSE 
             NORMCV=.FALSE.

@@ -17,6 +17,64 @@ C   LHYGES, Strasbourg, France
 C
 C   Revision History:
 C   ----------------
+C   Dec/2026   : revision of the surface/subsurface coupling, of the 
+C                surface routing and of the nonlinear convergence test,
+C                from the mass balance audit of the coupled model. The
+C                label in brackets marks each change in the source code.
+C                Verified for coupled flow on the benchmarks of Weill et
+C                al. (AWR, 2011) and on synthetic catchments. MC
+C                (LAGVOL)   the surface-subsurface exchange computed by
+C                  SWITCH at the last accepted step is now passed to the
+C                  routing as a volume (OVPEND), not as a rate. If
+C                  DELTAT is smaller than the previous step only the
+C                  fraction DELTAT/DTPREV is applied and the remainder
+C                  (OVREM) is carried over, so that the rate is never
+C                  amplified. cathy_main.f
+C                (LIMITER)  the outflow of each cell in a routing substep
+C                  is limited by the water available in the cell; the
+C                  hydrographs are superimposed downstream afterwards.
+C                  route.f
+C                (NODCELL)  removed the in-place division by ARENOD that
+C                  altered the input vector of NOD_CELL. nod_cell.f
+C                (NODVOL)   negative nodal exchanges are split among the
+C                  adjacent cells in proportion to the water they hold
+C                  (new routine NOD_CELL_VOL). Used for DOSTEP=1 only.
+C                  nod_cell.f, surf_flowtra.f
+C                (HYST)     within a time step attempt, a surface node can
+C                  change between Dirichlet and Neumann only once.
+C                  switch.f, cathy_main.f, SWHYST.H
+C                (VF2)      the water film removed from a node that dries
+C                  out is delivered to the soil at the next step in which
+C                  PONDUPD is called. switch.f, pondupd.f, cathy_main.f,
+C                  FILM.H
+C                (VF3)      if a node that received the film ends the step
+C                  as Dirichlet, the film goes back to the surface.
+C                  pondupd.f, cathy_main.f, FILM.H
+C                (DEBT)     a negative cell volume is no longer set to
+C                  zero (which created water), but becomes a debt of the
+C                  cell, repaid by the first water that reaches it.
+C                  altezze.f, cathy_main.f, FILM.H
+C                (RELXTEST) with nonlinear relaxation (NLRELX.NE.0) the
+C                  convergence test is applied to the unrelaxed
+C                  increment. flow3d.f
+C                (VGAE)     van Genuchten-Mualem curves with air-entry
+C                  pressure head (Ippisch et al., AWR 2006), which remove
+C                  the infinite slope of Kr at saturation for VGN < 2.
+C                  Active for IVGHU=0 and -1 < HUPSIA < 0, with HUPSIA
+C                  the air-entry head (m). datin.f, chparm.f, fvgse.f,
+C                  fvgkr.f, fvgdse.f, fvgdkr.f, fvgdds.f, VGAE.H
+C                (DHFIX)    dimensionally consistent lower bound for the
+C                  hydraulic diffusivity of Muskingum-Cunge. mc.f
+C                (LATMC)    lateral inflow included in the reference
+C                  discharge of Muskingum-Cunge; QCMIN reduced from
+C                  1.0D-05 to 1.0D-10. mc.f
+C                (TIMUPD)   time steps land exactly on the detailed output
+C                  times TIMPRT, as already done for TMAX. timupd.f
+C                (MBDIAG)   surface mass balance diagnostics, written to
+C                  unit 901 (fort.901) at each accepted step of coupled
+C                  runs. MBDIAG.H
+C                Suggested settings for coupled runs: TOLUNS=1.0e-4,
+C                NLRELX=2, TOLSWI=1.0e+30, PONDH_MIN=0, TETAF=1.
 C   Jan/2026   : added computation of total and saturated storage (as in
 C                Camporese et al., WRR 2025) in routine recharge.f
 C   May/2018   : added variable vegetation type (variable PCANA,PCREF,
@@ -1457,6 +1515,20 @@ C Exchange Variables Between FLOW3D and SURF_ROUTE
 C ------------------------------------------------
 C   OVFLNOD (NNOD)  - node-wise overland flux produced by FLOW3D
 C   OVFLP   (NNOD)  - node-wise overland flux at previous time level
+C   OVPEND  (NNOD)  - surface-subsurface exchange volume still to be
+C                     passed to the surface routing [L^3]
+C   OVREM   (NNOD)  - part of OVPEND carried over to the next step [L^3]
+C   DTPREV          - size of the last accepted time step
+C   FAPPL           - fraction of OVPEND applied in the current step
+C   SWFROZ  (NNOD)  - TRUE if the node has already changed between
+C                     Dirichlet and Neumann in this time step attempt
+C   FILMP   (NNOD)  - water film of dried nodes still to be delivered to
+C                     the soil, at the last accepted step [L^3]
+C   FILMREM (NNOD)  - part of FILMP not delivered in the current step
+C   FILMNEW (NNOD)  - film removed by SWITCH in the current step
+C   FILMDEL (NNOD)  - film delivered by PONDUPD as Neumann flux
+C   CDEBT   (MAXCEL)- water debt of the surface cells (current) [L^3]
+C   CDEBTP  (MAXCEL)- as CDEBT, at the last accepted step
 C   PONDNOD (NNOD)  - node-wise ponding pressure head produced by
 C                     SURF_ROUTE
 C   OVFLCEL (NCELL) - cell-wise overland flux produced by FLOW3D
@@ -1872,7 +1944,13 @@ C   HUALFA,  and porosity - are assigned nodally). HUN is
 C   HUBETA,  only used for IVGHU=2; HUA and HUB are only used
 C   HUGAMA,  for IVGHU=3. HUSWR is residual water saturation, which
 C   HUPSIA,  is equivalent to residual moisture content/porosity.
-C   HUSWR
+C   HUSWR    For IVGHU=0 and -1 < HUPSIA < 0, HUPSIA is instead the
+C            air-entry pressure head (m) of the van Genuchten curves,
+C            see VGAEON.
+C   VGAEON - TRUE if the van Genuchten curves with air entry are used
+C   VGHS   - air-entry pressure head (=HUPSIA), for VGAEON=TRUE
+C   VGSC,    (N) - classic van Genuchten Se and Kr calculated at VGHS,
+C   VGKC     used to rescale the curves so that Se=Kr=1 for PSI>=VGHS
 C   BCBETA,- parameters for Brooks-Corey moisture curves (other 'BC' 
 C   BCRMC,   parameters - specific storage and porosity - are assigned
 C   BCPSAT   nodally). BCRMC is residual moisture content.
@@ -2488,6 +2566,15 @@ C  input and ouput file units
 C
       INCLUDE 'IOUNITS.H'
 C
+C  coupling revision of Dec/2026 (MBDIAG, HYST, VF2-VF3-DEBT, LAGVOL)
+C
+      INCLUDE 'MBDIAG.H'
+      INCLUDE 'SWHYST.H'
+      INCLUDE 'FILM.H'
+      REAL*8 DTPREV,FAPPL,DLIMBO
+      REAL*8 OVPEND(NODMAX),OVREM(NODMAX)
+      DATA DTPREV/0.0D0/
+C
 C  data declarations
 C
       DATA    IMAX/2147483647/
@@ -2883,10 +2970,23 @@ C
       END IF
 C 
 C     WRITE(IOUT44,1570)NROW,NCOL 
+C  initialization of the exchange volume (LAGVOL), of the water film 
+C  (VF2, VF3) and of the cell debt (DEBT)
+C
+      CALL INIT0R(NNOD,OVPEND)
+      CALL INIT0R(NNOD,FILMP)
+      CALL INIT0R(NNOD,FILMDEL)
+      CALL INIT0R(MAXCEL,CDEBTP)
+      CALL INIT0R(MAXCEL,CDEBT)
+      CALL INIT0R(NNOD,FILMREM)
+      CALL INIT0R(NNOD,FILMNEW)
+      CALL INIT0R(NNOD,OVREM)
 C     
 C---------------------------START NEW TIME STEP (interior loop on time)
 C The loop finishes at label INTERIOR 
       DO WHILE (TIME.LE.TMAX)
+C  (MBDIAG) index of the outlet cell
+      IF (SURF) D_IOUT=QOI_SN(NCELNL)
 C      
       IF(FL3D) THEN
 C
@@ -2997,6 +3097,12 @@ C
 C  call surface routing module coupled or not
 C       
       NSURF=0
+C  (VF2, DEBT) each attempt starts from the last accepted film and debt,
+C  so that nothing else has to be restored in case of back-stepping
+      DO I=1,NNOD
+         FILMREM(I)=FILMP(I)
+      END DO
+      CALL VCOPYR(MAXCEL,CDEBT,CDEBTP)
       IF (SURF .AND. FL3D .AND. PONDING) THEN
          AK_MAX_SAV = AK_MAX
          CALL VCOPYR(MAXCEL,Q_IN_KK_SN_SAV,Q_IN_KK_SN)
@@ -3020,6 +3126,17 @@ C
          CALL INIT0R(NNOD,TRAFLNOD)
          DO I=1,NNOD
             TRAFLNOD(I)=(TRAFLNOD_FLOW(I)+SOURCE_mixing(i))/deltat
+         END DO
+C  (LAGVOL) OVPEND = surface exchange volume still to be
+C  applied (generated by SWITCH at the previous accepted step plus any
+C  remainder). If DELTAT >= DTPREV all of it is applied (lower rate);
+C  otherwise only the fraction DELTAT/DTPREV is applied, at the original
+C  rate, and the rest is carried over. Never amplifies the rate.
+         IF (DTPREV .LE. 0.0D0) DTPREV=DELTAT
+         FAPPL=MIN(1.0D0,DELTAT/DTPREV)
+         DO I=1,NNOD
+            OVFLNOD(I)=OVPEND(I)*FAPPL/DELTAT
+            OVREM(I)=OVPEND(I)*(1.0D0-FAPPL)
          END DO
 C     
          CALL SURF_FLOWTRA(NCELL,NNOD,NROW,NCOL,NTRI,DOSTEP,NUMRES,
@@ -3103,6 +3220,11 @@ C
 
 C  call subsurface flow solver
       IF (FL3D) THEN
+C  (HYST, VF2) new attempt: release all nodes, no film removed yet
+         DO I=1,NNOD
+            SWFROZ(I)=.FALSE.
+            FILMNEW(I)=0.0D0
+         END DO
          CALL VCOPYR(NNOD,POLD,PNEW)
          CALL TIM(PCVEC1,1)
          CALL FLOW3D(IOPT,IPRT1,NLRELX,L2NORM,N,NT,NTRI,NTERM,NSTR,
@@ -3691,6 +3813,32 @@ C
          CALL SAT_FRAC(NNOD,NSTR,PONDH_MIN,FHORT,FDUNN,FPOND,FSAT,
      1           PNEW)
          AACTAV=0.5D0*(AACT + AACTP)
+C
+C  (MBDIAG) surface mass balance of the accepted step (volumes in m3):
+C  step, DELTAT, TIME, NSURF, exchange passed to the routing, exchange
+C  received by the cells, net change of cell debt, outlet outflow
+C  (cardinal, diagonal), initial and final cell volume, balance residual,
+C  exchange from SWITCH (ATMDIF, ponding and removal branches), potential
+C  and actual atmospheric volume, ponding given to Neumann nodes, nodal
+C  ponding volume, number of cells with negative volume, max outlet
+C  discharge (m3/s), film still to be delivered.
+C  Note: if the routing is skipped (NSURF=0) the routing columns repeat
+C  the values of the last routed step and must be discarded.
+C
+         IF (SURF) THEN
+         DLIMBO=0.0D0
+         DO I=1,NNOD
+            DLIMBO=DLIMBO+FILMREM(I)+FILMNEW(I)
+         END DO
+         WRITE(901,9901) NSTEP,DELTAT,TIME,NSURF,
+     1     D_OVNOD*DELTAT,D_SRC,D_CLIP,D_VOUT1,D_VOUT2,D_S0,D_S1,
+     2     D_S0+D_SRC-D_VOUT1-D_VOUT2+D_CLIP-D_S1,
+     3     D_SWA*DELTAT,D_SWI*DELTAT,D_SWR*DELTAT,
+     4     APOT*DELTAT,AACT*DELTAT,D_PUNEU,D_PNODV,D_NCLIP,D_QNEG,
+     5     DLIMBO
+ 9901    FORMAT(I6,1PE13.5,1PE14.6,I4,15(1PE14.6),I7,1PE16.8,1PE14.6)
+         FLUSH(901)
+         END IF
          WRITE(IOUT43,1170) NSTEP,DELTAT,TIME,KBACKT,ITER,
      1           ITER+(ITUNS*KBACKT),NSURF,NSURFT,
      2           APOT,APOT*DELTAT,APOT/AREATOT,
@@ -3777,6 +3925,20 @@ C update of surface variables for coupled case
 C     
          IF (SURF) THEN
             PONDP = PONDING
+C  (LAGVOL) exchange volume for the next step: remainder of the current
+C  one plus the exchange calculated by SWITCH
+            DTPREV = DELTAT
+            DO I=1,NNOD
+               OVPEND(I)=OVREM(I)+OVFLNOD(I)*DELTAT
+C  (VF3) film delivered to a node that ended the step as Dirichlet:
+C  its flux was replaced by the back-calculated one -> back to surface
+               IF (IFATM(I).GE.1 .AND. FILMDEL(I).GT.0.0D0)
+     1            OVPEND(I)=OVPEND(I)+FILMDEL(I)
+C  (VF2) film still to be delivered to the soil
+               FILMP(I)=FILMREM(I)+FILMNEW(I)
+            END DO
+C  (DEBT) commit the cell debt of the accepted step
+            CALL VCOPYR(MAXCEL,CDEBTP,CDEBT)
             CALL VCOPYR(NNOD,OVFLP,OVFLNOD)
             CALL VCOPYR(MAXCEL,Q_IN_KK_SN,Q_IN_KKP1_SN)
             CALL INIT0R(MAXCEL,Q_IN_KKP1_SN)
@@ -3829,13 +3991,15 @@ c
          END IF    
          CALL TIMUPD(TIMEP,TIME,DELTAT,DTMIN,DTMAX,TMAX,
      1               DTMAGA,DTMAGM,DTREDS,DTREDM,DTGMIN,
-     2               ITER,ITUNS1,ITUNS2)
+     2               ITER,ITUNS1,ITUNS2,NPRT,KPRT,TIMPRT)
  
 C
 C  update or re-initialize counters for next time level
 C       
          CALL TIMNXT(NSTEP,ITER,NITERT,KBACKT,NSURFT,CPUSUB,CPUSURF)
       ELSE IF (.NOT. FL3D) THEN
+C  (DEBT) surface-only run: every step is accepted
+         CALL VCOPYR(MAXCEL,CDEBTP,CDEBT)
          IF (DABS(TIME-TMAX) .LE. 0.001D0*DELTATS) GO TO 300
          CALL TIMUPDSUP(TIME,DELTATS,TMAX)
          IF ((TIME+DELTATS) .GT. TMAX) THEN

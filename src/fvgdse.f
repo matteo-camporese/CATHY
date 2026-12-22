@@ -14,8 +14,11 @@ C
       REAL*8   BETA,B1,B1R
       REAL*8   PSI
       INCLUDE 'SOILCHAR.H'
+      INCLUDE 'VGAE.H'
 C
-      IF (PSI .LT. -1.0D-14) THEN
+C  (VGAE) with air entry the curve is constant for PSI >= VGHS
+      IF ((VGAEON .AND. PSI .LT. VGHS) .OR.
+     1    (.NOT. VGAEON .AND. PSI .LT. -1.0D-14)) THEN
          BETA=(ABS(PSI/VGPSAT(INOD)))**VGN(INOD)
          B1=BETA+1.0D0
          B1R=1.0D0/B1
@@ -25,5 +28,13 @@ C
          FVGDSE=0.0D0
       END IF
 C
+C  (VGAE) rescaling of the classic derivative
+      IF (VGAEON) THEN
+         IF (PSI .LT. VGHS) THEN
+            FVGDSE=FVGDSE/VGSC(INOD)
+         ELSE
+            FVGDSE=0.0D0
+         END IF
+      END IF
       RETURN
       END

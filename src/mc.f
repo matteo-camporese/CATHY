@@ -23,7 +23,10 @@ C
       
 C     THREE-POINT AVERAGE DISCHARGE
       QC=1.0D0/3.0D0*(Q_IN_KK+Q_IN_KKP1+Q_OUT_KK)
-      QCMIN=1.0D-05
+C     (LATMC) the reference discharge includes half of the lateral
+C     inflow, which is the main contribution on hillslope cells
+      QC=QC+0.5D0*MAX(Q_OVERLAND,0.0D0)*EPL
+      QCMIN=1.0D-10
       IF(QC.LE.QCMIN)  QC=QCMIN
       
       
@@ -45,7 +48,11 @@ C     COURANT NUMBER
 C     HYDRAULIC DIFFUSIVITY
       DH=(QC**(1.0D0-B1))/(2*G*W*TAN(BETA))      
       
-      IF (DH.LT.(1.0D0-CU)) DH=1.0D0-CU
+C     (DHFIX) positivity of C1 requires X <= CU/2, i.e.
+C     DH >= (1-CU)*CK*EPL/2 (m2/s). The previous bound, DH >= 1-CU,
+C     compared a diffusivity with a pure number and introduced a 
+C     numerical diffusion dependent on the cell size.
+      IF (DH.LT.0.5D0*(1.0D0-CU)*CK*EPL) DH=0.5D0*(1.0D0-CU)*CK*EPL
       
 C     PECLET NUMBER
       PE=CK*EPL/DH

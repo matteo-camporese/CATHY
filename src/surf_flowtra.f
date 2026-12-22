@@ -26,6 +26,8 @@ C
       INCLUDE 'SURFWATER.H'
       INCLUDE 'RIVERNETWORK.H'
       INCLUDE 'TRANSPSURF.H'
+      INCLUDE 'MBDIAG.H'
+      INTEGER IDG
       LOGICAL  TRANSP
       integer  ncell,nnod,nrow,ncol,ntri,dostep,numres
       integer  ncell_coarse,ncelnl
@@ -47,18 +49,47 @@ C
       real*8   ovflcel(*),pondcel(*),dem_map(rowmax,*)
       real*8   traflcel(*),conccel(*),MIX_CORRECT(*)
       real*8   traflcel_mix(maxcel),surface_mix_sn(maxcel)
+      real*8   volcel_f3d(maxcel)
 C
       call init0r(maxcel,traflcel_mix)
       call init0r(maxcel,surface_mix_sn)
+C     (MBDIAG) reset per-attempt accumulators
+      D_SRC=0.0d0
+      D_CLIP=0.0d0
+      D_VOUT1=0.0d0
+      D_VOUT2=0.0d0
+      D_NCLIP=0
+      D_QNEG=0.0d0
+      D_S0=0.0d0
+      D_OVNOD=0.0d0
+      do idg=1,maxcel
+         if (celtype(idg).eq.0) D_S0=D_S0+VOLUME_KK_SN(idg)
+      end do
+      do idg=1,nnod
+         D_OVNOD=D_OVNOD+OVFLNOD(idg)
+      end do
 c
 c  from node to cell
 c    
 cm    call nod_cell(ncell,nrow,ncol,dostep,ncell_coarse,
 cm   1              nnod,cell,dem_map,indcelwl,cellcoarse,OVFLNOD,
 cm   2              ovflcel,arenod,delta_x,delta_y,pondnod)
-      call nod_cell(ncell,nrow,ncol,dostep,ncell_coarse,
+C     (NODVOL) negative exchanges are split according to the water held
+C     by the cells at the start of the step (volcel_f3d, subsurface cell
+C     index). On coarsened grids (DOSTEP>1) NOD_CELL is still used.
+      if (dostep.eq.1) then
+         call transfer_surf_f3d(nrow,ncol,indcel,indcelwl,
+     1                       ncell,VOLUME_KK_SN,
+     2                       volcel_f3d,h_pool_kkp1_vec,
+     3                       lakes_map,elevation_with_lakes)
+         call nod_cell_vol(nrow,ncol,dostep,ncell_coarse,
+     1              nnod,cell,dem_map,indcelwl,OVFLNOD,
+     2              ovflcel,arenod,delta_x,delta_y,volcel_f3d)
+      else
+         call nod_cell(ncell,nrow,ncol,dostep,ncell_coarse,
      1              nnod,cell,dem_map,indcelwl,cellcoarse,OVFLNOD,
      2              ovflcel,arenod,delta_x,delta_y)
+      end if
 c    
 c   trasferimento informazioni al surf_route (cambia la numerazione
 c   delle celle se ci sono laghi!)
@@ -163,6 +194,11 @@ C
 c
 c trasferimento informazioni per il flow3d
 c
+C     (MBDIAG) final surface volume of this attempt
+      D_S1=0.0d0
+      do idg=1,maxcel
+         if (celtype(idg).eq.0) D_S1=D_S1+VOLUME_KKP1_SN(idg)
+      end do
       call transfer_surf_f3d(nrow,ncol,indcel,indcelwl,
      1                       ncell,h_water_kkp1_sn,
      2                       pondcel,h_pool_kkp1_vec,
@@ -177,6 +213,11 @@ cm   3                    delta_x,delta_y,arenod)
       call cell_nod(ncell,nrow,ncol,nnod,ntri,dostep,
      1              tp2d,triang,indcelwl,dem_map,
      2              pondcel,cellcoarse,PONDNOD)
+C     (MBDIAG) nodal ponding volume
+      D_PNODV=0.0d0
+      do idg=1,nnod
+         D_PNODV=D_PNODV+PONDNOD(idg)*ARENOD(idg)
+      end do
 c
       IF (TRANSP) THEN 
          call transfer_surf_f3d(nrow,ncol,indcel,indcelwl,

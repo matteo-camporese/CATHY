@@ -22,11 +22,23 @@ C
       REAL*8    PNEW(*),OVFLNOD(*),QTRANIE(*)
       INCLUDE  'IOUNITS.H'
       INCLUDE  'SOILCHAR.H'
+      INCLUDE  'MBDIAG.H'
+      INCLUDE  'SWHYST.H'
+      INCLUDE  'FILM.H'
+      INTEGER   IF0
       PARAMETER (ZERO = 0.0d0,SMALL = 1.0D-14)
 C
       PONDING = .FALSE.
+C  (MBDIAG) D_SWA, D_SWI, D_SWR: total exchange from the ATMDIF, ponding
+C  and removal branches.
+C  (VF2) where a ponded or saturated node dries out, FILMNEW stores the
+C  removed ponding volume, delivered to the soil by PONDUPD.
+      D_SWA=0.0D0
+      D_SWI=0.0D0
+      D_SWR=0.0D0
 
       DO I=1,NNOD
+         IF0 = IFATM(I)
          IF (IFATM(I) .EQ. -1) THEN
 cc            PONDING = .FALSE.
             OVFLNOD(I) = ZERO
@@ -36,6 +48,22 @@ C
          ATMDIF = ATMPOT(I) - (ATMACT(I) - QTRANIE(I))
          IF (DABS(ATMDIF).LT.SMALL) ATMDIF=ZERO
          PL = PONDNOD(I) + (ATMDIF * DELTAT / ARENOD(I))
+C  (HYST) a node that already changed BC class in this step attempt keeps
+C  it until the end of the attempt; a frozen Dirichlet node keeps
+C  exchanging ATMDIF with the surface, a frozen Neumann node keeps the
+C  flux and exchange set when it switched.
+         IF (SWFROZ(I)) THEN
+            IF (IFATM(I) .EQ. 1 .OR. IFATM(I) .EQ. 2) THEN
+               OVFLNOD(I) = ATMDIF
+               IF (IFATM(I) .EQ. 2) THEN
+                  PONDING = .TRUE.
+                  IF (PL .GE. ZERO) PNEW(I) = PL
+               END IF
+            END IF
+C  (MBDIAG) count the exchange of frozen nodes as well
+            D_SWA = D_SWA + OVFLNOD(I)
+            GO TO 500
+         END IF
          IF (IFATM(I) .EQ. 2) THEN
             IF (ATMPOT(I) .GE. ZERO) THEN
                IF (ATMACT(I) .GE. ZERO) THEN
@@ -48,6 +76,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -58,6 +87,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -68,6 +98,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -78,6 +110,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                ELSE
@@ -90,6 +124,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -100,6 +135,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LT. ZERO) THEN
@@ -109,6 +145,7 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
 cxcx                 WRITE(IOUT9,9000) I,PL,TIME,DELTAT
                      GO TO 500
                   END IF
@@ -125,6 +162,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -135,6 +173,7 @@ C  leave it as is??
                      PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -146,6 +185,8 @@ C  as is??
 C+                   PNEW(I) = ZERO
                      PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -156,6 +197,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                ELSE
@@ -168,6 +211,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -178,6 +222,7 @@ C  leave it as is??
                      PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -189,6 +234,8 @@ C  as is??
 C+                   PNEW(I) = ZERO
                      PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -199,6 +246,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                END IF
@@ -219,6 +268,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -229,6 +279,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -239,6 +290,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -249,6 +302,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                ELSE
@@ -264,6 +319,7 @@ C
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -274,6 +330,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LT. ZERO) THEN
@@ -283,6 +340,7 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
 cxcx                 WRITE(IOUT9,9020) I,PL,TIME,DELTAT
                      GO TO 500
                   END IF
@@ -310,6 +368,7 @@ cm                END IF
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -320,6 +379,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -330,6 +390,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -340,6 +402,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                ELSE
@@ -365,6 +429,7 @@ cc                        PONDING = .FALSE.
                      IFATM(I) = 2
                      PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GE. ZERO .AND. PL .LT. PONDH_MIN) THEN
@@ -375,6 +440,7 @@ C  leave it as is??
 C+                   PNEW(I) = ZERO
 C+                   PNEW(I) = PL
                      OVFLNOD(I) = ATMDIF
+                     D_SWA=D_SWA+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .GT. PMIN .AND. PL .LT. ZERO) THEN
@@ -385,6 +451,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                   IF (PL .LE. PMIN) THEN
@@ -395,6 +463,8 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                   PNEW(I) = ZERO
                      OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     FILMNEW(I) = PONDNOD(I)*ARENOD(I)
+                     D_SWR=D_SWR+OVFLNOD(I)
                      GO TO 500
                   END IF
                END IF
@@ -411,6 +481,7 @@ C
                   PONDING = .TRUE.
                   IFATM(I) = 2
                   OVFLNOD(I) = (PNEW(I)-PONDNOD(I)) * ARENOD(I) / DELTAT
+                  D_SWI=D_SWI+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .GE. ZERO .AND. PNEW(I) .LT. PONDH_MIN) THEN
@@ -420,12 +491,14 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                PNEW(I) = ZERO
                   OVFLNOD(I) = (PNEW(I)-PONDNOD(I)) * ARENOD(I) / DELTAT
+                  D_SWI=D_SWI+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .GT. PMIN .AND. PNEW(I) .LT. ZERO) THEN
 cc                  PONDING = .FALSE.
                   IFATM(I) = 0
                   OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     D_SWR=D_SWR+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .LE. PMIN) THEN
@@ -433,6 +506,7 @@ cc                  PONDING = .FALSE.
                   IFATM(I) = 1
                   PNEW(I) = PMIN
                   OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     D_SWR=D_SWR+OVFLNOD(I)
 cxcx              WRITE(IOUT9,9060) I,ATMPOT(I),TIME,DELTAT
                   GO TO 500
                END IF
@@ -445,6 +519,7 @@ C
                   PONDING = .TRUE.
                   IFATM(I) = 2
                   OVFLNOD(I) = (PNEW(I)-PONDNOD(I)) * ARENOD(I) / DELTAT
+                  D_SWI=D_SWI+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .GE. ZERO .AND. PNEW(I) .LT. PONDH_MIN) THEN
@@ -454,12 +529,14 @@ C  need to decide how to treat this case: set PNEW to 0 or leave it
 C  as is??
 C+                PNEW(I) = ZERO
                   OVFLNOD(I) = (PNEW(I)-PONDNOD(I)) * ARENOD(I) / DELTAT
+                  D_SWI=D_SWI+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .GT. PMIN .AND. PNEW(I) .LT. ZERO) THEN
 cc                  PONDING = .FALSE.
                   IFATM(I) = 0
                   OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     D_SWR=D_SWR+OVFLNOD(I)
                   GO TO 500
                END IF
                IF (PNEW(I) .LE. PMIN) THEN
@@ -467,11 +544,15 @@ cc                  PONDING = .FALSE.
                   IFATM(I) = 1
                   PNEW(I) = PMIN
                   OVFLNOD(I) = -PONDNOD(I) * ARENOD(I) / DELTAT
+                     D_SWR=D_SWR+OVFLNOD(I)
                   GO TO 500
                END IF
             END IF
          END IF
   500    CONTINUE
+C  (HYST) freeze the node after a Dirichlet<->Neumann change
+         IF ((IF0 .EQ. 0 .AND. IFATM(I) .GE. 1) .OR.
+     1       (IF0 .GE. 1 .AND. IFATM(I) .EQ. 0)) SWFROZ(I) = .TRUE.
       END DO
 C
       RETURN

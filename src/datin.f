@@ -72,6 +72,7 @@ C
 
       INCLUDE  'IOUNITS.H'
       INCLUDE  'SOILCHAR.H'
+      INCLUDE  'VGAE.H'
       INCLUDE  'SURFWATER.H'
       INCLUDE  'RIVERNETWORK.H'
 C
@@ -453,6 +454,21 @@ c     given in lookup table form)
 c     for IVGHU = -1 the following "VG"/"HU"/"BC" parameters are not
 c     needed but are read in anyway. Arbitrary values can be assigned.
          READ(IIN4,*) HUALFA,HUBETA,HUGAMA,HUPSIA,HUSWR
+C  (VGAE) van Genuchten curves with air entry, for IVGHU=0 and HUPSIA
+C  between -1 and 0 m (HUPSIA = air-entry pressure head). Values <= -1
+C  are ignored: they are found in many existing input files, where
+C  HUPSIA is a placeholder for the unused Huyakorn curves.
+         VGAEON = (IVGHU .EQ. 0 .AND. HUPSIA .LT. -1.0D-12 .AND.
+     1             HUPSIA .GT. -1.0D0)
+         IF (IVGHU .EQ. 0 .AND. HUPSIA .LE. -1.0D0) 
+     1      WRITE(IOUT2,*) 'VGAE: HUPSIA <= -1 ignored, ',
+     2                     'no air entry in the van Genuchten curves'
+         VGHS = 0.0D0
+         IF (VGAEON) THEN
+            VGHS = HUPSIA
+            WRITE(IOUT2,*) 'VGAE: van Genuchten-Mualem with air entry',
+     1                     ' hs (m) = ',VGHS
+         END IF
          READ(IIN4,*) HUN
          READ(IIN4,*) HUA,HUB
          READ(IIN4,*) BCBETA,BCRMC,BCPSAT

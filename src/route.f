@@ -38,6 +38,7 @@ C***********************************************************************
       REAL*8 SURFACE_WATER,Q_OVERLAND_1,Q_OVERLAND_2
       REAL*8 H_POOL_KK,H_POOL_KKP1,H_FONDO_RR
       REAL*8 CR,CU,PE,X,C1,AK
+      REAL*8 QTOTL,VDISP,QLIM,FLIM
 C
       CU_MAX=0.0D0
       
@@ -160,11 +161,7 @@ C             Q_OUT_KKP1=Q_IN_KKP1 + SURFACE_WATER
 C             Q_OUT_KKP1_SN_1(I_BASIN)=Q_OUT_KKP1
             END IF
             
-C     SUPERIMPOSITION OF OUTFLOW HYDROGRAPHS FOR THE DOWNSTREAM CELLS
-           IF (N_O_QUOTA .NE. NCELL) THEN
-               Q_IN_KKP1_SN(I_BASIN_CV_1) = Q_IN_KKP1_SN(I_BASIN_CV_1) + 
-     1              Q_OUT_KKP1_SN_1(I_BASIN)
-            END IF                 
+C     (LIMITER) downstream superimposition moved after the limiter
          END IF                 !  IF (W_1.NE.0)
 
          IF (W_2.NE.0) THEN           
@@ -243,13 +240,39 @@ C               Q_OUT_KKP1_SN_2(I_BASIN)=Q_OUT_KKP1
             END IF
             
 
-C     SUPERIMPOSITION OF OUTFLOW HYDROGRAPHS FOR THE DOWNSTREAM CELLS
-            Q_IN_KKP1_SN(I_BASIN_CV_2)= Q_IN_KKP1_SN(I_BASIN_CV_2) + 
-     1           Q_OUT_KKP1_SN_2(I_BASIN)
+C     (LIMITER) downstream superimposition moved after the limiter
             
          END IF                 !  IF (W_2.NE.0)      
 
       
+C
+C  (LIMITER) cap the total outflow at the end of the substep so that the
+C  cell volume computed by ALTEZZE cannot become negative:
+C  VOLUME_KK + DT*[(QIN_KK+QIN_KKP1)/2 + SW - (QOUT_KK+QOUT_KKP1)/2] >= 0
+C  Inflow at KKP1 is complete here (cells processed upstream first).
+C
+         IF (TIPO_R(I_BASIN).EQ.0) THEN
+            QTOTL=Q_OUT_KKP1_SN_1(I_BASIN)+Q_OUT_KKP1_SN_2(I_BASIN)
+            VDISP=VOLUME_KK_SN(I_BASIN)+DELTAT*(0.5D0*
+     1           (Q_IN_KK_SN(I_BASIN)+Q_IN_KKP1_SN(I_BASIN))
+     2           +SURFACE_WATER_SN(I_BASIN)-0.5D0*
+     3           (Q_OUT_KK_SN_1(I_BASIN)+Q_OUT_KK_SN_2(I_BASIN)))
+            QLIM=MAX(0.0D0,2.0D0*VDISP/DELTAT)
+            IF (QTOTL.GT.QLIM) THEN
+               FLIM=QLIM/QTOTL
+               Q_OUT_KKP1_SN_1(I_BASIN)=Q_OUT_KKP1_SN_1(I_BASIN)*FLIM
+               Q_OUT_KKP1_SN_2(I_BASIN)=Q_OUT_KKP1_SN_2(I_BASIN)*FLIM
+            END IF
+         END IF
+C     SUPERIMPOSITION OF OUTFLOW HYDROGRAPHS FOR THE DOWNSTREAM CELLS
+         IF (W_1.NE.0 .AND. N_O_QUOTA .NE. NCELL) THEN
+            Q_IN_KKP1_SN(I_BASIN_CV_1) = Q_IN_KKP1_SN(I_BASIN_CV_1) +
+     1           Q_OUT_KKP1_SN_1(I_BASIN)
+         END IF
+         IF (W_2.NE.0) THEN
+            Q_IN_KKP1_SN(I_BASIN_CV_2) = Q_IN_KKP1_SN(I_BASIN_CV_2) +
+     1           Q_OUT_KKP1_SN_2(I_BASIN)
+         END IF
       END DO                    !  DO N_O_QUOTA=1,N_CELLE
     
      
